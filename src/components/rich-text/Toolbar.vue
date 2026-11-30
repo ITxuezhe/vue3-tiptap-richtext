@@ -39,8 +39,8 @@
           </div>
         </a-tab-pane>
 
-        <!-- Tab 2: 本地 Base64 -->
-        <a-tab-pane key="base64" tab="本地上传">
+        <!-- Tab 2: 本地 Base64（imageAllowBase64=false 时不渲染，统一走服务器上传） -->
+        <a-tab-pane v-if="props.imageAllowBase64" key="base64" tab="本地上传">
           <div class="rte-img-tab">
             <a-upload-dragger
               class="rte-img-dragger"
@@ -168,6 +168,11 @@ interface Props {
   /** 图片上传：onProgress 为可选进度回调（0-100），由调用方在上传过程中按需调用；
    *  未被调用时工具栏不显示进度条，仅显示"上传中..."文案 */
   uploadImage: (file: File, onProgress?: (percent: number) => void) => Promise<string>
+  /** 图片插入交互：'modal'（Modal+Tabs 弹窗，默认）| 'popover'（按钮下方轻量面板：本地直传+链接，无 Base64）。
+   *  popover 形态对齐轻量后台场景：上传无弹窗打断，进度反馈走编辑区浮层 */
+  imageInsertMode?: 'modal' | 'popover'
+  /** 是否允许 Base64 图片：false 时 modal 模式不渲染"本地上传(Base64)"tab（与 imageAllowBase64=false 语义一致） */
+  imageAllowBase64?: boolean
   /** 内容模板预设：一键插入预置 HTML 片段；不传则工具栏不渲染"内容模板"按钮 */
   templates?: { name: string; html: string }[]
   isFullscreen?: boolean
@@ -175,6 +180,8 @@ interface Props {
 
 const props = withDefaults(defineProps<Props>(), {
   toolbarMode: 'wrap',
+  imageInsertMode: 'modal',
+  imageAllowBase64: true,
 })
 
 const emit = defineEmits<{
@@ -873,8 +880,15 @@ function renderTemplateControl(): VNode {
   )
 }
 
-// 图片控制：点击按钮打开统一图片插入模态框（链接 / 本地 Base64 / 服务器）
+// 图片控制：按 imageInsertMode 分流——'modal'（默认）打开统一图片插入模态框
+// （链接 / 本地 Base64 / 服务器），'popover' 渲染轻量面板（本地直传 + 链接 URL，
+// 对齐轻量后台场景，不提供 Base64：图片应走上传接口，Base64 内嵌会导致 HTML 体积膨胀）。
 function renderImageControl(): VNode {
+  return props.imageInsertMode === 'popover' ? renderImagePopover() : renderImageModalTrigger()
+}
+
+/** modal 模式触发按钮（原有行为） */
+function renderImageModalTrigger(): VNode {
   return h(
     Tooltip,
     { title: '图片', placement: 'top', mouseEnterDelay: 0 },
@@ -889,6 +903,92 @@ function renderImageControl(): VNode {
             onClick: openImageModal,
           },
           { default: () => h(PictureOutlined) }
+        ),
+    }
+  )
+}
+
+/** popover 模式：轻量插入面板（本地文件直传 + 链接 URL），形态对齐机构端实现 */
+function renderImagePopover(): VNode {
+  const ed = props.editor
+  const url = ref('')
+  const fileInput = ref<HTMLInputElement | null>(null)
+  const uploading = ref(false)
+
+  // 1. 本地文件上传：走 props.uploadImage 直传（进度反馈由 RichTextEditor 的编辑区浮层承担）
+  const onFileChange = async (ev: Event) => {
+    const f = (ev.target as HTMLInputElement).files?.[0]
+    if (!f) return
+    uploading.value = true
+    try {
+      const u = await props.uploadImage(f)
+      ed.chain().focus().setImage({ src: u }).run()
+    } catch (e: any) {
+      message.error(e?.message || '图片上传失败')
+    } finally {
+      uploading.value = false
+    }
+    ;(ev.target as HTMLInputElement).value = ''
+  }
+
+  // 2. 链接 URL：过媒体白名单，杜绝 data URI / javascript: 图片进入文档
+  const applyUrl = () => {
+    const trimmed = url.value.trim()
+    if (!trimmed) return
+    const safeUrl = sanitizeMediaUrl(trimmed, 'media')
+    if (!safeUrl) {
+      message.warning('图片链接仅支持 http(s) 地址或相对路径')
+      return
+    }
+    ed.chain().focus().setImage({ src: safeUrl }).run()
+    url.value = ''
+  }
+
+  const content = () =>
+    h('div', { class: 'rte-link-panel rte-img-pop-panel' }, [
+      // 1. 本地文件上传
+      h(
+        Button,
+        { type: 'primary', size: 'small', block: true, loading: uploading.value, onClick: () => fileInput.value?.click() },
+        { default: () => '本地文件上传' }
+      ),
+      h('div', { class: 'rte-img-pop-divider' }, '或'),
+      // 2. 链接 URL
+      h(Input, {
+        value: url.value,
+        placeholder: '图片链接 URL',
+        'onUpdate:value': (v: string) => { url.value = v },
+        onPressEnter: applyUrl,
+      }),
+      h('div', { class: 'rte-link-actions' }, [
+        h(Button, { type: 'primary', size: 'small', onClick: applyUrl }, { default: () => '插入链接图片' }),
+      ]),
+      h('input', {
+        ref: fileInput,
+        type: 'file',
+        accept: 'image/*',
+        style: 'display:none',
+        onChange: onFileChange,
+      }),
+    ])
+
+  return h(
+    Popover,
+    { trigger: 'click', placement: 'bottom' },
+    {
+      content: content,
+      default: () =>
+        h(
+          Tooltip,
+          { title: '图片', placement: 'top', mouseEnterDelay: 0 },
+          {
+            default: () =>
+              h(
+                Button,
+                { type: 'text', size: 'small', class: 'rte-btn' },
+                { default: () => h(PictureOutlined) }
+              ),
+          }
         ),
     }
   )
@@ -1300,6 +1400,14 @@ function renderSearchControl(): VNode {
   display: flex;
   gap: 8px;
   justify-content: flex-end;
+}
+
+// 图片 popover 轻量面板（imageInsertMode='popover'）
+.rte-img-pop-divider {
+  text-align: center;
+  font-size: 12px;
+  color: hsl(var(--muted-foreground, 220 9% 46%));
+  line-height: 1;
 }
 
 // 表格选择器

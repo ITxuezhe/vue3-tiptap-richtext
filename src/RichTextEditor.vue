@@ -15,6 +15,9 @@
       :buttons="effectiveButtons"
       :toolbar-mode="effectiveToolbarMode"
       :upload-image="handleUpload"
+      :image-insert-mode="imageInsertMode"
+      :image-allow-base64="imageAllowBase64"
+      :templates="templates"
       :is-fullscreen="isFullscreen"
       @fullscreen="toggleFullscreen"
       @preview="handlePreview"
@@ -176,6 +179,10 @@ interface Props {
   responsive?: boolean
   /** 自定义移动端按钮组（不传则用 RICH_TEXT_MOBILE_BUTTONS） */
   mobileButtons?: RteButton[][]
+  /** 图片插入交互：'modal'（默认，Modal+Tabs 弹窗）| 'popover'（工具栏按钮下方轻量面板：本地直传+链接） */
+  imageInsertMode?: 'modal' | 'popover'
+  /** 内容模板预设：一键插入预置 HTML 片段；不传则工具栏不渲染"内容模板"按钮 */
+  templates?: { name: string; html: string }[]
   /** 编辑器下方常驻显示的图片上传提示文案（如推荐尺寸/大小限制）；不传则不显示 */
   imageSizeHint?: string
   /** 单张插图大小上限（MB），handleUpload 据此校验；默认 5 */
@@ -208,6 +215,7 @@ const props = withDefaults(defineProps<Props>(), {
   enableCharCount: false,
   sanitize: true,
   imageAllowBase64: true,
+  imageInsertMode: 'modal',
 })
 
 const emit = defineEmits<{
