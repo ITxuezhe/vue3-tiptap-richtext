@@ -33,6 +33,7 @@ import python from 'highlight.js/lib/languages/python'
 import java from 'highlight.js/lib/languages/java'
 import sql from 'highlight.js/lib/languages/sql'
 import { Extension, Node, Mark, mergeAttributes } from '@tiptap/core'
+import type { Extensions } from '@tiptap/core'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 
@@ -336,6 +337,9 @@ const SearchReplace = Extension.create({
         (term) =>
         ({ editor }) => {
           ;(editor.storage as any).searchReplace.searchTerm = term
+          // 派发一个无副作用事务，触发插件 apply 重新计算高亮装饰
+          // （否则要等下一次编辑器交互，搜索命中才会刷新）
+          editor.view.dispatch(editor.state.tr)
           return true
         },
       replaceNext:
@@ -400,8 +404,59 @@ const SearchReplace = Extension.create({
   },
 })
 
+/* ----------------------------- 图片尺寸（mp-html 友好） -----------------------------
+ * 覆盖 Image 默认的 width/height 属性渲染：只输出 inline style width，高度交给 CSS auto 等比缩放。
+ * 同时把历史 width="500" 补成 px，避免输出无单位 CSS；丢弃 height 属性，避免缩放后比例失真。
+ */
+
+/**
+ * 图片宽度白名单：纯数字历史值归一化成 px；其余只接受安全的 px/%/auto。
+ * 解析与渲染都过一遍，避免 width="1px;background:url(...)" 这类恶意字符串被拼进 style 注入。
+ */
+function normalizeImageWidth(raw: string | null): string | null {
+  if (!raw) return null
+  if (/^\d+$/.test(raw)) return `${raw}px`
+  return /^\d+(?:\.\d+)?(?:px|%)?$|^auto$/.test(raw) ? raw : null
+}
+
+const MpHtmlImage = Image.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      width: {
+        default: null,
+        parseHTML: (el) =>
+          normalizeImageWidth(el.getAttribute('width') || (el as HTMLElement).style.width || null),
+        renderHTML: (attrs) => {
+          const width = normalizeImageWidth(attrs.width as string | null)
+          // 白名单外的值返回 null：不输出 width（而不是原样输出，防注入）
+          return width ? { style: `width: ${width}` } : {}
+        },
+      },
+      height: {
+        // 丢弃 height 属性：宽度按白名单缩放后高度交由 CSS auto 等比计算，保留旧值会比例失真
+        default: null,
+        parseHTML: () => null,
+        renderHTML: () => ({}),
+      },
+    }
+  },
+})
+
 /* ----------------------------- 组装扩展列表 ----------------------------- */
-export function createExtensions(placeholder: string) {
+/**
+ * 组装扩展列表。
+ * @param placeholder 占位文案
+ * @param maxLength   最大字符数；为正数时 CharacterCount 启用 limit 超限截断/计数约束，
+ *                    不传或非正数时保持裸扩展（无限制），行为与旧版完全一致（向后兼容）
+ * @param imageAllowBase64 是否允许 Base64(data URI) 图片，缺省 true 保持与旧版一致；
+ *                         false 时粘贴的 data URI 图片被丢弃，统一走服务器上传
+ */
+export function createExtensions(
+  placeholder?: string,
+  maxLength?: number,
+  imageAllowBase64?: boolean,
+): Extensions {
   return [
     StarterKit.configure({
       // 关闭内置 codeBlock，改用 CodeBlockLowlight（语法高亮）
@@ -421,14 +476,19 @@ export function createExtensions(placeholder: string) {
     BackgroundColor,
     FontFamily,
     TextAlign.configure({ types: ['heading', 'paragraph'] }),
-    Image.configure({ inline: false, allowBase64: true }),
+    // width 渲染为 inline style（经 normalizeImageWidth 白名单），height 丢弃；
+    // allowBase64 由库 prop 开关控制，缺省 true 与旧版行为一致
+    MpHtmlImage.configure({ inline: false, allowBase64: imageAllowBase64 !== false }),
     Table.configure({ resizable: true }),
     TableRow,
     TableHeader,
     TableCell,
     CodeBlockLowlight.configure({ lowlight }),
     Placeholder.configure({ placeholder }),
-    CharacterCount,
+    // 传入正数 maxLength 时限制最大字符数；否则维持裸扩展（无限制）
+    ...(maxLength && maxLength > 0
+      ? [CharacterCount.configure({ limit: maxLength })]
+      : [CharacterCount]),
     Anchor,
     MediaVideo,
     PageBreak,
@@ -439,7 +499,7 @@ export function createExtensions(placeholder: string) {
     // （仅引入轻量第三方扩展，视觉样式由 editor-content.scss 的 .drag-handle 提供）
     GlobalDragHandle.configure({
       dragHandleWidth: 20,
-      scrollTreshold: 100,
+      scrollThreshold: 100,
       excludedTags: ['TABLE'],
       customNodes: [],
     }),

@@ -169,6 +169,49 @@
   }
 }
 
+/* 编辑区图片 hover / 选中态：纯运行时样式，不往保存的 HTML 写 wrapper 或额外属性。
+   只命中 .ProseMirror（预览用的 .rte-prose 容器不受影响），高度仍由 auto 等比缩放。
+   颜色沿用库的 var(--x) + color-mix 写法（hsl 三元组变量由 styles/theme.css 提供）。 */
+.ProseMirror.rte-prose img {
+  border-radius: 4px;
+  outline: 1px solid transparent;
+  outline-offset: 2px;
+  cursor: pointer;
+  transition: outline-color 0.15s ease, box-shadow 0.15s ease;
+
+  &:hover {
+    outline-color: color-mix(in srgb, var(--primary) 35%, transparent);
+  }
+
+  /* ProseMirror 对 NodeSelection 自动添加的 class */
+  &.ProseMirror-selectednode {
+    outline: 2px solid var(--primary);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--primary) 16%, transparent);
+  }
+}
+
+/* 只读态不显示可点选提示 */
+.rich-text-editor.is-disabled .ProseMirror.rte-prose img {
+  cursor: default;
+
+  &:hover {
+    outline-color: transparent;
+  }
+
+  &.ProseMirror-selectednode {
+    outline-color: transparent;
+    box-shadow: none;
+  }
+}
+
+/* 选中图片时 BubbleMenu 内的自定义宽度输入框：与图片工具条配色一致（工具条按钮样式在 RichTextEditor.vue scoped 内），
+   这里兜底覆盖第三方 number input 的浏览器默认外观，保证暗色主题下不出现白底输入框 */
+.rte-bubble .rte-bubble-width-input {
+  appearance: none;
+  -webkit-appearance: none;
+  color-scheme: light dark;
+}
+
 /* 块级拖拽手柄（tiptap-extension-global-drag-handle 注入 .drag-handle 到 .ProseMirror 的父容器，
    该扩展此版本不自带 CSS，这里仅提供视觉；扩展使用 getBoundingClientRect() 的视口坐标定位，故 position: fixed。
    手柄默认出现在 p/li/pre/blockquote/h1~h6 等块级节点左侧，hover 时显示。 */
