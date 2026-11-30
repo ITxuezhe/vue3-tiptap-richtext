@@ -1,6 +1,6 @@
 {
   "name": "vue3-tiptap-richtext",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Vue 3 + TipTap v3 富文本编辑器组件库，内置字体/行高/背景色/视频/锚点/分页符/查找替换等自定义工具。基础版免费开源，高级功能见 Pro 套餐。",
   "type": "module",
   "license": "MIT",
